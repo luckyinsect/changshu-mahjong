@@ -1,1 +1,8 @@
-PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkNoYW5nc2h1IE1haGpvbmciPgogIDxyZWN0IHg9IjYuNSIgeT0iMy41IiB3aWR0aD0iMjMiIGhlaWdodD0iMjkiIHJ4PSI0IiBmaWxsPSIjZmJmN2VhIiBzdHJva2U9IiNiN2E0NzciIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHJlY3QgeD0iOS4yIiB5PSI2LjIiIHdpZHRoPSIxNy42IiBoZWlnaHQ9IjIzLjYiIHJ4PSIyLjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2U0ZDliZCIgc3Ryb2tlLXdpZHRoPSIxIi8+CiAgPGNpcmNsZSBjeD0iMTgiIGN5PSIxOCIgcj0iNi42IiBmaWxsPSJub25lIiBzdHJva2U9IiNiNTNhMzIiIHN0cm9rZS13aWR0aD0iMi42Ii8+CiAgPGNpcmNsZSBjeD0iMTgiIGN5PSIxOCIgcj0iMi40IiBmaWxsPSIjYjUzYTMyIi8+CiAgPGNpcmNsZSBjeD0iMTMiIGN5PSIxMS4yIiByPSIxLjI1IiBmaWxsPSIjMmY3YTRkIi8+CiAgPGNpcmNsZSBjeD0iMjMiIGN5PSIyNC44IiByPSIxLjI1IiBmaWxsPSIjMmY3YTRkIi8+Cjwvc3ZnPgo=
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Changshu Mahjong">
+  <rect x="6.5" y="3.5" width="23" height="29" rx="4" fill="#fbf7ea" stroke="#b7a477" stroke-width="1.5"/>
+  <rect x="9.2" y="6.2" width="17.6" height="23.6" rx="2.6" fill="none" stroke="#e4d9bd" stroke-width="1"/>
+  <circle cx="18" cy="18" r="6.6" fill="none" stroke="#b53a32" stroke-width="2.6"/>
+  <circle cx="18" cy="18" r="2.4" fill="#b53a32"/>
+  <circle cx="13" cy="11.2" r="1.25" fill="#2f7a4d"/>
+  <circle cx="23" cy="24.8" r="1.25" fill="#2f7a4d"/>
+</svg>

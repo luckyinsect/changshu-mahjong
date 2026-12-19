@@ -1,1 +1,3 @@
-Ly8gSG9zdCBoYWxmIG9mIHRoZSBDaGFuZ3NodSBNYWhqb25nIGNsaWVudC1vbmx5IHBsdWdpbi4KLy8gVGhlIGJyb3dzZXIgZW50cnkgaXMgZGVjbGFyZWQgaW4gcGFja2FnZS5qc29uIChkc2guY2xpZW50KSBhbmQgc2VydmVkIGZyb20gLi9jbGllbnQuCmV4cG9ydCBmdW5jdGlvbiBhcHBseSgpIHt9Cg==
+// Host half of the Changshu Mahjong client-only plugin.
+// The browser entry is declared in package.json (dsh.client) and served from ./client.
+export function apply() {}
