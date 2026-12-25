@@ -8,6 +8,8 @@ window.__ModuleLoader__.load({
     const ITEM_ID = 'changshu-mahjong';
     const AI_TURN_DELAY_MS = 2000;
     const POINTS_PER_FLOWER = 1;
+    const BASE_POINTS = 1;
+    function winPoints(totalFlowers) { return BASE_POINTS + totalFlowers * POINTS_PER_FLOWER; }
     // 引擎按「万、条、筒」排列；素材包中 wan*.png 实际画的是筒子，
     // tong*.png 实际画的是万子，因此这里按图片实际内容映射。
     const TILE_FILES = [
@@ -234,7 +236,10 @@ window.__ModuleLoader__.load({
       const counts = new Array(34).fill(0);
       for (const tk of handTiles) if (tk < 34) counts[tk]++;
       const patterns = [];
-      if (p.melds.length === 0) patterns.push({ key: 'menqing', bonus: 3 });
+      // 门清：没有吃、碰、明杠（含补杠）；暗杠不会破门清。
+      if (p.melds.every(m => m.type === 'kong' && m.concealed === true)) {
+        patterns.push({ key: 'menqing', bonus: 5 });
+      }
       const suitCounts = [0, 0, 0];
       let honorCount = 0;
       for (const tk of handTiles) {
@@ -359,7 +364,7 @@ window.__ModuleLoader__.load({
       const match = entry.match;
       const deltas = [0, 0, 0, 0];
       for (const w of winners) {
-        const points = w.total * POINTS_PER_FLOWER;
+        const points = winPoints(w.total);
         if (w.winType === 'self') {
           for (let seat = 0; seat < 4; seat++) {
             if (seat === w.seat) continue;
@@ -416,6 +421,16 @@ window.__ModuleLoader__.load({
       return Math.random() < 0.6;
     }
     function chooseAIChi(s, pid, options) { return options[0]; }
+    // 碰/杠优先于吃：在吃牌之前先确定是否有其他电脑要碰或杠。
+    // 意向在这里只决定一次，避免界面隐藏了吃的选项后 AI 又随机放弃碰牌。
+    function chooseAIPriorityClaim(s, infos, tile) {
+      for (const info of infos) {
+        if (info.seat === 0) continue;
+        if (info.canKong) return { seat: info.seat, kind: 'kong' };
+        if (info.canPong && aiWantsPong(s, info.seat, tile)) return { seat: info.seat, kind: 'pong' };
+      }
+      return null;
+    }
 
     function chooseAIDiscard(s, pid) {
       const p = s.players[pid];
@@ -669,6 +684,7 @@ window.__ModuleLoader__.load({
       const s = entry.state;
       if (s.phase !== 'playing') return;
       const { next, infos } = discardClaimInfo(s, discarder, tile);
+      const aiPriority = chooseAIPriorityClaim(s, infos, tile);
       if (discarder !== 0) {
         const human = infos.find(i => i.seat === 0);
         const aiWinners = infos.filter(i => i.seat !== 0 && i.win && i.win.allowed).map(i => i.seat);
@@ -681,11 +697,11 @@ window.__ModuleLoader__.load({
             opts.win = humanWin;
             if (human.canKong) opts.kongs.push({ tile, type: 'exposed' });
             if (human.canPong) opts.pong = true;
-            if (next === 0 && human.chi.length > 0) opts.chis = human.chi;
+            if (!aiPriority && next === 0 && human.chi.length > 0) opts.chis = human.chi;
           }
           const hasOptions = opts.win || opts.kongs.length > 0 || opts.pong || opts.chis.length > 0;
           if (hasOptions) {
-            s.pending = { kind: 'claim', discarder, tile, options: opts, aiWinners };
+            s.pending = { kind: 'claim', discarder, tile, options: opts, aiWinners, aiPriority };
             setMsg(s, 'msg.claimPrompt', { tile });
             emit(entry);
             return;
@@ -695,11 +711,11 @@ window.__ModuleLoader__.load({
       emit(entry);
       later(entry, () => {
         if (entry.state !== s || s.phase !== 'playing' || s.pending) return;
-        resolveAIClaims(entry, discarder, tile);
+        resolveAIClaims(entry, discarder, tile, aiPriority);
       }, 380);
     }
 
-    function resolveAIClaims(entry, discarder, tile) {
+    function resolveAIClaims(entry, discarder, tile, plannedPriority) {
       const s = entry.state;
       if (s.phase !== 'playing') return;
       s.pending = null;
@@ -715,10 +731,17 @@ window.__ModuleLoader__.load({
         winRound(entry, winners, { from: discarder, multi: winners.length > 1 });
         return;
       }
-      for (const info of infos) {
-        if (info.seat === 0) continue;
-        if (info.canKong) { claimKongFromDiscard(entry, info.seat, discarder, tile); return; }
-        if (info.canPong && aiWantsPong(s, info.seat, tile)) { claimPong(entry, info.seat, discarder, tile); return; }
+      const priority = plannedPriority === undefined ? chooseAIPriorityClaim(s, infos, tile) : plannedPriority;
+      if (priority && priority.seat !== 0) {
+        const pongInfo = infos.find(info => info.seat === priority.seat);
+        if (priority.kind === 'kong' && pongInfo && pongInfo.canKong) {
+          claimKongFromDiscard(entry, priority.seat, discarder, tile);
+          return;
+        }
+        if (priority.kind === 'pong' && pongInfo && pongInfo.canPong) {
+          claimPong(entry, priority.seat, discarder, tile);
+          return;
+        }
       }
       if (next !== 0) {
         const info = infos.find(i => i.seat === next);
@@ -765,7 +788,7 @@ window.__ModuleLoader__.load({
         if (choice === 'pass') {
           s.pending = null;
           setMsg(s, 'msg.pass');
-          resolveAIClaims(entry, pending.discarder, pending.tile);
+          resolveAIClaims(entry, pending.discarder, pending.tile, pending.aiPriority);
           emit(entry);
           return;
         }
@@ -782,7 +805,7 @@ window.__ModuleLoader__.load({
             return;
           }
           s.pending = null;
-          resolveAIClaims(entry, pending.discarder, pending.tile);
+          resolveAIClaims(entry, pending.discarder, pending.tile, pending.aiPriority);
           emit(entry);
           return;
         }
@@ -790,9 +813,9 @@ window.__ModuleLoader__.load({
         const me = s.players[0];
         if (choice && choice.kind === 'kong' && countTile(me.hand, pending.tile) >= 3) { claimKongFromDiscard(entry, 0, pending.discarder, pending.tile); return; }
         if (choice && choice.kind === 'pong' && countTile(me.hand, pending.tile) >= 2) { claimPong(entry, 0, pending.discarder, pending.tile); return; }
-        if (choice && choice.kind === 'chi' && choice.pair && choice.pair.length === 2 && choice.pair[0] !== choice.pair[1]
+        if (choice && choice.kind === 'chi' && !pending.aiPriority && choice.pair && choice.pair.length === 2 && choice.pair[0] !== choice.pair[1]
             && me.hand.includes(choice.pair[0]) && me.hand.includes(choice.pair[1])) { claimChi(entry, 0, pending.discarder, pending.tile, choice.pair); return; }
-        resolveAIClaims(entry, pending.discarder, pending.tile);
+        resolveAIClaims(entry, pending.discarder, pending.tile, pending.aiPriority);
         emit(entry);
         return;
       }
@@ -919,8 +942,8 @@ window.__ModuleLoader__.load({
       'result.byDiscard': '点炮',
       'result.byRob': '抢杠',
       'result.again': '再来一局',
-      'result.scoreSelf': '本局 +{delta} 分（三家各付 {each} 分）',
-      'result.scoreOne': '本局 +{delta} 分（{who} 支付 {each} 分）',
+      'result.scoreSelf': '本局 +{delta} 分（底分 {base} 分 + {total} 花；三家各付 {each} 分）',
+      'result.scoreOne': '本局 +{delta} 分（底分 {base} 分 + {total} 花；{who} 支付 {each} 分）',
       'result.dealerStay': '庄家 {who} 胡牌，继续坐庄',
       'result.nextDealer': '下一局庄家：{who}',
       'result.roundEnded': '四人都已坐庄，第 {round} 轮结束；下一局进入第 {nextRound} 轮',
@@ -943,7 +966,7 @@ window.__ModuleLoader__.load({
       'rules.suitKongs': '普通牌杠花：一筒、二万、三条等万、条、筒牌的明杠、补杠和暗杠均计 1 花，并计入两花自摸三花冲的门槛。',
       'rules.thresholdExempt': '豁免：碰碰胡、清一色、混一色、大吊车不受两花自摸三花冲的门槛限制。',
       'rules.patternsTitle': '牌型加花（可累加）',
-      'rules.pat.menqing': '门清（全程未吃、碰、杠）',
+      'rules.pat.menqing': '门清（未吃、碰、明杠；暗杠仍算门清）',
       'rules.pat.qingyise': '清一色（全部为同一门数牌）',
       'rules.pat.hunyise': '混一色（一门数牌加字牌）',
       'rules.pat.pengpenghu': '碰碰胡（四副刻子/杠加将牌）',
@@ -951,8 +974,9 @@ window.__ModuleLoader__.load({
       'rules.pat.haidi': '海底捞月（摸到牌墙最后一张自摸）',
       'rules.pat.gangkai': '杠上开花（杠后补牌自摸）',
       'rules.claims': '吃：只能吃上家打出的牌；碰、明杠：可对任意家打出的牌；暗杠：手中四张；补杠：碰后再摸到第四张。补杠时其他家可以抢杠胡。',
+      'rules.priority': '优先级：胡 > 碰/杠 > 吃。如果同时有人可以碰、有人可以吃，由碰的一方先操作，吃牌不生效。',
       'rules.multi': '一炮多响：同一张弃牌或抢杠牌可同时被多家胡牌。',
-      'rules.scoring': '计分：每花 1 分。自摸时其余三家各付总花数；点炮或抢杠时由放炮者/补杠者支付。流局不计分。',
+      'rules.scoring': '计分：每花 1 分，另加底分 1 分。本局得分 = 底分 1 分 + 总花数 × 每花分数。自摸时其余三家各付本局得分；点炮只扣放炮者、只加赢家，另外两家分数不变；抢杠由补杠者支付。流局不计分。',
       'rules.dealer': '坐庄：第一局你坐庄，庄家先摸先打。庄家胡牌则连庄；庄家未胡（含流局）则由下家坐庄。四人依次都坐过庄后为一轮，下一轮再从你坐庄开始。',
       'rules.chiBan': '吃牌后本手不能打出用吃牌的两张手牌还能组成的牌，也不能打出所吃牌；只剩最后两张手牌时例外。例如二、三万吃一万后不能打一万、四万；八、九筒吃七筒后不能打七筒。',
       'rules.play': '点击自己的手牌出牌，吃牌后本手禁打的牌会变暗且不能点击。出现可吃、碰、杠、胡时点击对应按钮，或点击“过”放弃。牌墙摸完则流局。',
@@ -1024,8 +1048,8 @@ window.__ModuleLoader__.load({
       'result.byDiscard': 'Winning on a discard',
       'result.byRob': 'Robbing the kong',
       'result.again': 'Play again',
-      'result.scoreSelf': 'This hand: +{delta} points (each of the other three pays {each})',
-      'result.scoreOne': 'This hand: +{delta} points ({who} pays {each})',
+      'result.scoreSelf': 'This hand: +{delta} points (base {base} + {total} flowers; each of the other three pays {each})',
+      'result.scoreOne': 'This hand: +{delta} points (base {base} + {total} flowers; {who} pays {each})',
       'result.dealerStay': 'Dealer {who} won and stays on',
       'result.nextDealer': 'Next dealer: {who}',
       'result.roundEnded': 'All four players have completed a dealer stint; round {round} ends. The next hand starts round {nextRound}.',
@@ -1048,7 +1072,7 @@ window.__ModuleLoader__.load({
       'rules.suitKongs': 'Suited kongs: an exposed, added, or concealed kong of characters, bamboo, or dots (for example 1 dot, 2 characters, or 3 bamboo) counts 1 flower and counts toward the 2-flower self-draw / 3-flower discard threshold.',
       'rules.thresholdExempt': 'Exemption: all triplets, one suit only, one suit plus honors, and single wait after four melds are not subject to the 2-flower self-draw / 3-flower discard threshold.',
       'rules.patternsTitle': 'Pattern bonuses (stackable)',
-      'rules.pat.menqing': 'Fully concealed (no chow, pong, or kong)',
+      'rules.pat.menqing': 'Fully concealed (no chow, pong, or exposed/added kong; concealed kongs still count)',
       'rules.pat.qingyise': 'One suit only',
       'rules.pat.hunyise': 'One suit plus honors',
       'rules.pat.pengpenghu': 'All triplets/kongs plus a pair',
@@ -1056,8 +1080,9 @@ window.__ModuleLoader__.load({
       'rules.pat.haidi': 'Self-draw on the last wall tile',
       'rules.pat.gangkai': 'Self-draw on a kong replacement tile',
       'rules.claims': 'Chow: only from the previous player. Pong and exposed kong: from any discard. Concealed kong: four tiles in hand. Added kong: the fourth tile drawn after a pong. Other players may rob an added kong to win.',
+      'rules.priority': 'Priority: win > pong/kong > chow. If one player can pong and another can chow the same discard, pong takes precedence and the chow does not proceed.',
       'rules.multi': 'Multiple winners: several players may win on the same discard or robbed kong tile.',
-      'rules.scoring': 'Scoring: one point per flower. On a self-draw, each of the other three players pays the full flower total; on a discard or robbing a kong, the discarder or kong player pays it. A drawn hand scores nothing.',
+      'rules.scoring': 'Scoring: one point per flower plus a base point of 1. Hand points = 1 base point + total flowers × points per flower. On a self-draw, each of the other three players pays the hand points. On a win by discard, only the discarder loses points and only the winner gains them; the other two players are unaffected. On robbing a kong, only the kong player pays. A drawn hand scores nothing.',
       'rules.dealer': 'Dealer: you are the dealer for the first hand and play first. If the dealer wins, the dealer stays on; otherwise (including a drawn hand) the next player becomes dealer. A round ends after all four players have completed a dealer stint, and the next round starts with you as dealer.',
       'rules.chiBan': 'After a chow, this turn you may not discard the called tile or the other tile that would complete a sequence with the two hand tiles used. Example: after chowing 1 of characters with 2 and 3 in hand, 1 and 4 of characters are locked; after chowing 7 of dots with 8 and 9 in hand, 7 of dots is locked. The restriction is waived when only two tiles remain in hand after the chow.',
       'rules.play': 'Click a tile in your hand to discard; tiles locked by the chow restriction this turn are dimmed and cannot be clicked. When chow, pong, kong, or win is available, click its button or Pass. The round is a draw when the wall is empty.',
@@ -1066,7 +1091,7 @@ window.__ModuleLoader__.load({
       'rules.footer': 'Runs only in this browser page, with no network access and no reading or writing of conversation content; the round lives only in page memory.',
     };
     const PATTERN_RULES = [
-      ['menqing', 3], ['qingyise', 10], ['hunyise', 5], ['pengpenghu', 5],
+      ['menqing', 5], ['qingyise', 10], ['hunyise', 5], ['pengpenghu', 5],
       ['dadiaoche', 5], ['haidi', 5], ['gangkai', 5],
     ];
 
@@ -1322,6 +1347,7 @@ window.__ModuleLoader__.load({
               PATTERN_RULES.map(([key, bonus]) => h('li', { key }, h('span', null, t('rules.pat.' + key)), h('strong', null, ' +' + bonus)))
             ),
             h('p', null, t('rules.claims')),
+            h('p', null, t('rules.priority')),
             h('p', null, t('rules.multi')),
             h('p', null, t('rules.scoring')),
             h('p', null, t('rules.dealer')),
@@ -1377,8 +1403,8 @@ window.__ModuleLoader__.load({
                     ),
                     h('div', { className: 'csmj-winner-score' },
                       w.winType === 'self'
-                        ? t('result.scoreSelf', { delta: w.scoreChange, each: w.total * POINTS_PER_FLOWER })
-                        : t('result.scoreOne', { delta: w.scoreChange, who: seatLabel(w.from, t), each: w.total * POINTS_PER_FLOWER })
+                        ? t('result.scoreSelf', { delta: w.scoreChange, each: winPoints(w.total), total: w.total, base: BASE_POINTS })
+                        : t('result.scoreOne', { delta: w.scoreChange, who: seatLabel(w.from, t), each: winPoints(w.total), total: w.total, base: BASE_POINTS })
                     ),
                     h('div', { className: 'csmj-label' }, t('result.flowerBreakdown', {
                       n: w.base, tiles: seatPlayer.flowers.length, honors: honorMeldFlowers(seatPlayer), kongs: suitKongFlowers(seatPlayer),
